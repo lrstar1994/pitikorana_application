@@ -275,10 +275,25 @@ export async function changeRequiredPassword(password: string): Promise<"complet
   }
 }
 
+// export async function signOutFromSupabase(): Promise<void> {
+//   if (!isSupabaseConfigured) return;
+//   const { error } = await getSupabaseClient().auth.signOut();
+//   if (error) throw new Error("sign_out_failed");
+// }
 export async function signOutFromSupabase(): Promise<void> {
   if (!isSupabaseConfigured) return;
-  const { error } = await getSupabaseClient().auth.signOut();
-  if (error) throw new Error("sign_out_failed");
+
+  const { error } = await getSupabaseClient().auth.signOut({
+    scope: "local",
+  });
+
+  if (error) {
+    console.error("[PITIK'ORANA] Supabase sign out failed", {
+      message: error.message,
+      status: error.status,
+      code: error.code,
+    });
+  }
 }
 
 export async function requestPasswordReset(email: string, redirectTo: string): Promise<"sent" | "failed" | "unavailable"> {
