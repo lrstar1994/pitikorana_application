@@ -1,0 +1,43 @@
+export type LegacyPersonFixture = {
+  id: string;
+  name: string;
+  familyName: string;
+  givenName: string;
+  usageName: string;
+  aliases: string[];
+  phone: string;
+  sex: "Lahy" | "Vavy" | "male" | "female" | "";
+  birth: string;
+  parents: string;
+  spouse: string;
+  taranaka: string;
+  sampana: string;
+  residence: string;
+  agent: string;
+  time: string;
+  consent: "Nanaiky" | "Miandry fanekena" | "Nodimandry";
+  completion: "Feno" | "Tsy feno";
+  validation: "Voamarina" | "Miandry fanamarinana" | "Misy fifanoherana";
+  duplicate: boolean;
+  activity: string;
+  skills: string[];
+  interests: string[];
+};
+
+export type ReferenceNode = {
+  id: string;
+  name: string;
+  type: "Razambe" | "Taranaka" | "Sampana";
+  aliases: string;
+  status: "Voamarina" | "Mbola hohamarinina";
+  count: number;
+  note?: string;
+  source?: string;
+  confirmingPerson?: string;
+  sex?: "" | "male" | "female";
+  spouseName?: string;
+  spousePersonId?: string;
+  spouseOriginVillage?: string;
+  parentId?: string;
+  children: ReferenceNode[];
+};
