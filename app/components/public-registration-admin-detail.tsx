@@ -1,10 +1,12 @@
 import type { ValidationRequestRecord } from "../../src/lib/validation-repository";
+import { formatIsoDateToDisplay } from "../../src/lib/date-input";
 import type { Language } from "../i18n";
 import "../public-registration-admin.css";
 
 function value(record: Record<string, unknown>, key: string): string {
   const item = record[key];
   if (item === null || item === undefined || item === "") return "—";
+  if (key === "birthDate" || key === "deathDate") return formatIsoDateToDisplay(String(item)) || String(item);
   return String(item);
 }
 
@@ -25,6 +27,12 @@ function displayed(valueToRead: unknown, empty: string): string {
     return Object.keys(valueToRead as object).length ? JSON.stringify(valueToRead) : empty;
   }
   return String(valueToRead) || empty;
+}
+
+function identificationLabel(status: unknown, known: string, toIdentify: string, empty: string): string {
+  if (status === "known") return known;
+  if (status === "to_identify") return toIdentify;
+  return empty;
 }
 
 export function PublicRegistrationAdminDetail({
@@ -56,6 +64,12 @@ export function PublicRegistrationAdminDetail({
     identity: "Identité",
     contact: "Coordonnées et remise des identifiants",
     family: "Rattachement",
+    razambeStatus: "Razambe",
+    taranakaStatus: "Taranaka",
+    known: "Connu",
+    toIdentify: "À identifier",
+    proposedReference: "Proposition à vérifier",
+    evidence: "Indices familiaux pour le recoupement",
     duplicates: "Doublons possibles",
     relationships: "Liens familiaux proposés",
     consents: "Consentements",
@@ -73,6 +87,12 @@ export function PublicRegistrationAdminDetail({
     identity: "Mombamomba",
     contact: "Fifandraisana sy fandefasana identifiants",
     family: "Rattachement",
+    razambeStatus: "Razambe",
+    taranakaStatus: "Taranaka",
+    known: "Fantatra",
+    toIdentify: "Mbola hofantarina",
+    proposedReference: "Singa natolotra hohamarinina",
+    evidence: "Fanazavana momba ny fianakaviana",
     duplicates: "Fisy mety mitovy",
     relationships: "Rohim-pianakaviana atolotra",
     consents: "Fanekena",
@@ -82,6 +102,15 @@ export function PublicRegistrationAdminDetail({
     sent: "Daty nandefasana",
     none: "Tsy misy voamarika",
   };
+
+  const statusRows = (record: Record<string, unknown>) => <>
+    <p><strong>{labels.razambeStatus}:</strong> {identificationLabel(record.razambeIdentificationStatus, labels.known, labels.toIdentify, labels.none)}</p>
+    <p>{joined(record, ["razambeId"], labels.none)}</p>
+    {value(record, "proposedRazambeName") !== "—" && <p className="proposed-reference"><strong>{labels.proposedReference}:</strong> {value(record, "proposedRazambeName")}</p>}
+    <p><strong>{labels.taranakaStatus}:</strong> {identificationLabel(record.taranakaIdentificationStatus, labels.known, labels.toIdentify, labels.none)}</p>
+    <p>{joined(record, ["taranakaId", "sampanaId"], labels.none)}</p>
+    {value(record, "proposedTaranakaName") !== "—" && <p className="proposed-reference"><strong>{labels.proposedReference}:</strong> {value(record, "proposedTaranakaName")}</p>}
+  </>;
 
   return <section className="public-registration-admin-summary" aria-label={labels.title}>
     <h3>{labels.title}</h3>
@@ -101,9 +130,10 @@ export function PublicRegistrationAdminDetail({
       </article>
       <article className="public-registration-comparison">
         <h4>{labels.family}</h4>
-        <div><section><strong>{labels.current}</strong><p>{joined(currentFamily, ["razambeId", "taranakaId", "sampanaId"], labels.none)}</p></section>
-        <section><strong>{labels.proposed}</strong><p>{joined(family, ["razambeId", "taranakaId", "sampanaId"], labels.none)}</p></section></div>
+        <div><section><strong>{labels.current}</strong>{statusRows(currentFamily)}</section>
+        <section><strong>{labels.proposed}</strong>{statusRows(family)}</section></div>
       </article>
+      <article><h4>{labels.evidence}</h4><p>{joined(fullRecord, ["paternalGrandfather", "paternalGrandmother", "maternalGrandfather", "maternalGrandmother", "originVillage", "confirmingPerson", "phone", "whatsapp", "email"], labels.none)}</p></article>
       <article><h4>{labels.duplicates}</h4><p>{duplicates.length ? JSON.stringify(duplicates) : labels.none}</p></article>
       <article><h4>{labels.relationships}</h4><p>{relationships.length ? JSON.stringify(relationships) : labels.none}</p></article>
       <article><h4>{labels.consents}</h4><p>{JSON.stringify(consents)}</p></article>

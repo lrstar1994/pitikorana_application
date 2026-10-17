@@ -12,6 +12,8 @@ import {
   type SharedParentsValue,
 } from "../../src/lib/family-links";
 import type { FamilySearchCandidate } from "../../src/lib/family-repository";
+import { DateInput } from "./date-input";
+import { formatIsoDateToDisplay, isValidDisplayDate } from "../../src/lib/date-input";
 
 type Translation = Record<string, string>;
 
@@ -42,7 +44,7 @@ function personToRecord(person: FamilySearchCandidate, kind: FamilyLinkKind, sea
     birthYear: person.birthYear ? String(person.birthYear) : "",
     otherParent: "",
     lifeStatus: person.lifeStatus === "deceased" ? "dead" : person.lifeStatus === "living" ? "living" : "",
-    deathDate: person.lifeStatus === "deceased" && person.deathDate ? person.deathDate.split("-").reverse().join("/") : "",
+    deathDate: person.lifeStatus === "deceased" && person.deathDate ? formatIsoDateToDisplay(person.deathDate) : "",
     deathYear: person.lifeStatus === "deceased" && !person.deathDate && person.deathYear ? String(person.deathYear) : "",
     sharedParents: kind === "sibling" ? "unknown" : "",
     sourceDescription: searchQuery.trim(),
@@ -75,6 +77,7 @@ export function FamilyLinkEditor({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<FamilyLinkRecord>(() => blankRecord(kind));
   const single = kind === "father" || kind === "mother" || kind === "spouse";
+  const invalidDeathDate = draft.lifeStatus === "dead" && Boolean(draft.deathDate) && !isValidDisplayDate(draft.deathDate ?? "");
 
   const labels = kind === "child"
     ? { title: t.childrenToLink, add: t.addChildPerson }
@@ -136,7 +139,7 @@ export function FamilyLinkEditor({
   };
 
   const saveProvisional = () => {
-    if (!draft.familyName.trim() || !draft.givenName.trim() || exactDuplicate) return;
+    if (!draft.familyName.trim() || !draft.givenName.trim() || exactDuplicate || invalidDeathDate) return;
     const nextRecord: FamilyLinkRecord = {
       ...draft,
       id: editingId ?? `provisional-${Date.now()}`,
@@ -216,7 +219,7 @@ export function FamilyLinkEditor({
               return { ...current, lifeStatus, deathDate: lifeStatus === "dead" ? current.deathDate : "", deathYear: lifeStatus === "dead" ? current.deathYear : "" };
             })}><option value="">{t.choose}</option><option value="living">{t.living}</option><option value="dead">{t.dead}</option></select></label>
             {draft.lifeStatus === "dead" && <>
-              <label>{t.deathDate}<input inputMode="numeric" placeholder={t.birthDatePlaceholder} value={draft.deathDate ?? ""} onChange={(event) => setDraft((current) => ({ ...current, deathDate: event.target.value, deathYear: event.target.value.trim() ? "" : current.deathYear }))} /></label>
+              <label>{t.deathDate}<DateInput value={draft.deathDate ?? ""} onValueChange={(value) => setDraft((current) => ({ ...current, deathDate: value, deathYear: value.trim() ? "" : current.deathYear }))} /></label>
               <label>{t.deathYear}<input inputMode="numeric" maxLength={4} placeholder="AAAA" value={draft.deathYear ?? ""} onChange={(event) => setDraft((current) => ({ ...current, deathYear: event.target.value, deathDate: event.target.value.trim() ? "" : current.deathDate }))} /></label>
             </>}
             {kind === "sibling" && <label className="span-2">{t.sharedParentsQuestion}<select value={draft.sharedParents ?? "unknown"} onChange={(event) => setDraft((current) => ({ ...current, sharedParents: event.target.value as SharedParentsValue }))}><option value="both">{t.sameFatherMother}</option><option value="father">{t.sameFatherOnly}</option><option value="mother">{t.sameMotherOnly}</option><option value="unknown">{t.notProvided}</option></select></label>}
@@ -224,7 +227,7 @@ export function FamilyLinkEditor({
           </div>
           {possibleDuplicate && <div className={`duplicate-warning ${exactDuplicate ? "blocking" : ""}`}>! {exactDuplicate ? t.exactDuplicateUseExisting : t.possibleDuplicate}</div>}
           {kind === "sibling" && draft.sharedParents && draft.sharedParents !== "unknown" && <p className="family-link-note">{t.parentLinksWillBeProposed}</p>}
-          <div className="form-actions"><button type="button" onClick={close}>{t.proposalCancel}</button><button type="button" className="primary" disabled={!draft.familyName.trim() || !draft.givenName.trim() || Boolean(exactDuplicate)} onClick={saveProvisional}>{editingId ? t.saveChanges : t.saveProvisionalPerson}</button></div>
+          <div className="form-actions"><button type="button" onClick={close}>{t.proposalCancel}</button><button type="button" className="primary" disabled={!draft.familyName.trim() || !draft.givenName.trim() || Boolean(exactDuplicate) || invalidDeathDate} onClick={saveProvisional}>{editingId ? t.saveChanges : t.saveProvisionalPerson}</button></div>
         </div>}
       </section>
     </div>}

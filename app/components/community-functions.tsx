@@ -19,6 +19,8 @@ import type { CensusPerson } from "../../src/lib/census-person-repository";
 import { isSupabaseConfigured } from "../../src/lib/supabase";
 import { communityMessages } from "../i18n-community";
 import type { Language } from "../i18n";
+import { DateInput } from "./date-input";
+import { formatIsoDateToDisplay, parseDisplayDateToIso } from "../../src/lib/date-input";
 
 type Feedback = "saved" | "ended" | "duplicate" | "unauthorized" | "error" | null;
 
@@ -34,11 +36,12 @@ const FUNCTION_LABEL_KEYS: Record<CommunityFunctionCode, string> = {
 };
 
 function dateInputValue(value: string | null | undefined): string {
-  return value ? value.slice(0, 10) : "";
+  return formatIsoDateToDisplay(value);
 }
 
-function dateTimeValue(value: string): string {
-  return value ? new Date(`${value}T00:00:00`).toISOString() : new Date().toISOString();
+function dateTimeValue(value: string): string | null {
+  const iso = parseDisplayDateToIso(value);
+  return iso ? new Date(`${iso}T00:00:00`).toISOString() : null;
 }
 
 function feedbackFromError(error: unknown): Feedback {
@@ -86,7 +89,7 @@ function AssignmentDialog({
   );
   const [scopeNodeId, setScopeNodeId] = useState(assignment?.scopeNodeId ?? "");
   const [startsAt, setStartsAt] = useState(
-    dateInputValue(assignment?.startsAt) || new Date().toISOString().slice(0, 10),
+    dateInputValue(assignment?.startsAt) || formatIsoDateToDisplay(new Date().toISOString()),
   );
   const [endsAt, setEndsAt] = useState(dateInputValue(assignment?.endsAt));
   const [notes, setNotes] = useState(assignment?.notes ?? "");
@@ -109,7 +112,9 @@ function AssignmentDialog({
     scopeType !== "global" && node.type.toLowerCase() === scopeType);
 
   const save = async () => {
-    if (!personId || !functionCode || (scopeType !== "global" && !scopeNodeId)) {
+    const parsedStartsAt = dateTimeValue(startsAt);
+    const parsedEndsAt = endsAt ? dateTimeValue(endsAt) : null;
+    if (!personId || !functionCode || (scopeType !== "global" && !scopeNodeId) || !parsedStartsAt || (Boolean(endsAt) && !parsedEndsAt)) {
       setFeedback("error");
       return;
     }
@@ -120,8 +125,8 @@ function AssignmentDialog({
       functionCode,
       scopeType,
       scopeNodeId: scopeType === "global" ? null : scopeNodeId,
-      startsAt: dateTimeValue(startsAt),
-      endsAt: endsAt ? dateTimeValue(endsAt) : null,
+      startsAt: parsedStartsAt,
+      endsAt: parsedEndsAt,
       notes,
     };
     try {
@@ -198,8 +203,8 @@ function AssignmentDialog({
             {nodeOptions.map((node) => <option key={node.id} value={node.id}>{node.name}</option>)}
           </select>
         </label>}
-        <label>{t.startsAt}<input type="date" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} /></label>
-        <label>{t.endsAt}<input type="date" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} /></label>
+        <label>{t.startsAt}<DateInput value={startsAt} onValueChange={setStartsAt} /></label>
+        <label>{t.endsAt}<DateInput value={endsAt} onValueChange={setEndsAt} /></label>
         <label>{t.notes}<textarea value={notes} onChange={(event) => setNotes(event.target.value)} /></label>
       </div>
       <p className="community-separation-note">ⓘ {t.separationNotice}</p>

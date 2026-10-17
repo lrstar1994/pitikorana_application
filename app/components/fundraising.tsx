@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Language } from "../i18n";
 import { fundraisingMessages } from "../i18n-fundraising";
+import { DateInput } from "./date-input";
+import { formatIsoDateToDisplay, parseDisplayDateToIso } from "../../src/lib/date-input";
 import {
   communityContributionDisplay,
   createFundraisingProject,
@@ -92,7 +94,7 @@ function ProjectCard({ project, language }: { project: FundraisingProject; langu
         </div>
       )}
       <div className="fundraising-card-foot">
-        <small>{project.startsOn || "—"} · {project.endsOn || t.noEndDate}</small>
+        <small>{formatIsoDateToDisplay(project.startsOn) || "\u2014"} {" Â· "} {formatIsoDateToDisplay(project.endsOn) || t.noEndDate}</small>
         <button className="primary" onClick={() => router.push(`/projets/${project.id}`)}>{t.projectDetail}</button>
       </div>
     </article>
@@ -230,8 +232,8 @@ export function FundraisingProjectAdminScreen({ language }: { language: Language
       descriptionMg: project.descriptionMg,
       descriptionFr: project.descriptionFr,
       targetAmount: project.targetAmount === null ? "" : String(project.targetAmount),
-      startsOn: project.startsOn,
-      endsOn: project.endsOn,
+      startsOn: formatIsoDateToDisplay(project.startsOn),
+      endsOn: formatIsoDateToDisplay(project.endsOn),
       status: project.status,
       displayOrder: String(project.displayOrder),
       allowGeneralContributions: project.allowGeneralContributions,
@@ -241,6 +243,9 @@ export function FundraisingProjectAdminScreen({ language }: { language: Language
 
   const submit = () => {
     try {
+      const startsOn = form.startsOn ? parseDisplayDateToIso(form.startsOn) ?? "" : "";
+      const endsOn = form.endsOn ? parseDisplayDateToIso(form.endsOn) ?? "" : "";
+      if ((form.startsOn && !startsOn) || (form.endsOn && !endsOn)) throw new Error("invalid_date");
       const value = {
         code: form.code,
         titleMg: form.titleMg,
@@ -248,8 +253,8 @@ export function FundraisingProjectAdminScreen({ language }: { language: Language
         descriptionMg: form.descriptionMg,
         descriptionFr: form.descriptionFr,
         targetAmount: form.targetAmount ? Number(form.targetAmount) : null,
-        startsOn: form.startsOn,
-        endsOn: form.endsOn,
+        startsOn,
+        endsOn,
         status: form.status,
         displayOrder: Number(form.displayOrder || 0),
         allowGeneralContributions: form.allowGeneralContributions,
@@ -293,8 +298,8 @@ export function FundraisingProjectAdminScreen({ language }: { language: Language
             <label>{t.descriptionFr}<textarea value={form.descriptionFr} onChange={(event) => setForm({ ...form, descriptionFr: event.target.value })} /></label>
             <label>{t.targetAmount}<input type="number" min="1" step="1" value={form.targetAmount} onChange={(event) => setForm({ ...form, targetAmount: event.target.value })} /></label>
             <label>{t.displayOrder}<input type="number" step="1" value={form.displayOrder} onChange={(event) => setForm({ ...form, displayOrder: event.target.value })} /></label>
-            <label>{t.startsOn}<input type="date" value={form.startsOn} onChange={(event) => setForm({ ...form, startsOn: event.target.value })} /></label>
-            <label>{t.endsOn}<input type="date" value={form.endsOn} onChange={(event) => setForm({ ...form, endsOn: event.target.value })} /></label>
+            <label>{t.startsOn}<DateInput value={form.startsOn} onValueChange={(startsOn) => setForm({ ...form, startsOn })} /></label>
+            <label>{t.endsOn}<DateInput value={form.endsOn} onValueChange={(endsOn) => setForm({ ...form, endsOn })} /></label>
             <label className="check-field span-2"><input type="checkbox" checked={form.allowGeneralContributions} onChange={(event) => setForm({ ...form, allowGeneralContributions: event.target.checked })} /><span>{t.allowGeneralContributions}</span></label>
           </div>
           <div className="form-actions"><button onClick={() => setForm(emptyProjectForm)}>{t.createProject}</button><button className="primary" onClick={submit}>{form.id ? t.updateProject : t.createProject}</button></div>

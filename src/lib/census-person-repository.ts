@@ -22,6 +22,18 @@ export type CensusPersonDraft = {
   razambeId: string | null;
   taranakaId: string | null;
   sampanaId: string | null;
+  razambeIdentificationStatus: "" | "known" | "to_identify";
+  taranakaIdentificationStatus: "" | "known" | "to_identify";
+  paternalGrandfather: string;
+  paternalGrandmother: string;
+  maternalGrandfather: string;
+  maternalGrandmother: string;
+  originVillage: string;
+  confirmingPerson: string;
+  ancestryPreferredContact?: string;
+  ancestryPhone?: string;
+  ancestryWhatsapp?: string;
+  ancestryEmail?: string;
   activityIds: string[];
   activityDomainIds: string[];
   skillIds: string[];
@@ -90,6 +102,9 @@ type PersonRow = {
   razambe_id: string | null;
   taranaka_id: string | null;
   sampana_id: string | null;
+  razambe_identification_status: string | null;
+  taranaka_identification_status: string | null;
+  ancestry_evidence: Record<string, unknown> | null;
   activity_ids: string[] | null;
   activity_domain_ids: string[] | null;
   skill_ids: string[] | null;
@@ -134,6 +149,9 @@ const PERSON_SELECT = [
   "razambe_id",
   "taranaka_id",
   "sampana_id",
+  "razambe_identification_status",
+  "taranaka_identification_status",
+  "ancestry_evidence",
   "activity_ids",
   "activity_domain_ids",
   "skill_ids",
@@ -179,6 +197,18 @@ function mapPerson(row: PersonRow): CensusPerson {
     razambeId: row.razambe_id,
     taranakaId: row.taranaka_id,
     sampanaId: row.sampana_id,
+    razambeIdentificationStatus: row.razambe_identification_status === "known" || (!row.razambe_identification_status && row.razambe_id) ? "known" : "to_identify",
+    taranakaIdentificationStatus: row.taranaka_identification_status === "known" || (!row.taranaka_identification_status && row.taranaka_id) ? "known" : "to_identify",
+    paternalGrandfather: String(row.ancestry_evidence?.paternalGrandfather ?? ""),
+    paternalGrandmother: String(row.ancestry_evidence?.paternalGrandmother ?? ""),
+    maternalGrandfather: String(row.ancestry_evidence?.maternalGrandfather ?? ""),
+    maternalGrandmother: String(row.ancestry_evidence?.maternalGrandmother ?? ""),
+    originVillage: String(row.ancestry_evidence?.originVillage ?? ""),
+    confirmingPerson: String(row.ancestry_evidence?.confirmingPerson ?? ""),
+    ancestryPreferredContact: String(row.ancestry_evidence?.preferredContact ?? ""),
+    ancestryPhone: String(row.ancestry_evidence?.phone ?? ""),
+    ancestryWhatsapp: String(row.ancestry_evidence?.whatsapp ?? ""),
+    ancestryEmail: String(row.ancestry_evidence?.email ?? ""),
     activityIds: asStringArray(row.activity_ids),
     activityDomainIds: asStringArray(row.activity_domain_ids),
     skillIds: asStringArray(row.skill_ids),
@@ -213,9 +243,23 @@ export function censusPersonDraftToRow(draft: CensusPersonDraft) {
     city: draft.currentCity || null,
     region: draft.currentRegion || null,
     country: draft.currentCountry || null,
-    razambe_id: draft.razambeId,
-    taranaka_id: draft.taranakaId,
-    sampana_id: draft.sampanaId,
+    razambe_id: draft.razambeIdentificationStatus === "known" ? draft.razambeId : null,
+    taranaka_id: draft.taranakaIdentificationStatus === "known" ? draft.taranakaId : null,
+    sampana_id: draft.taranakaIdentificationStatus === "known" ? draft.sampanaId : null,
+    razambe_identification_status: draft.razambeIdentificationStatus || null,
+    taranaka_identification_status: draft.taranakaIdentificationStatus || null,
+    ancestry_evidence: {
+      paternalGrandfather: (draft.paternalGrandfather ?? "").trim(),
+      paternalGrandmother: (draft.paternalGrandmother ?? "").trim(),
+      maternalGrandfather: (draft.maternalGrandfather ?? "").trim(),
+      maternalGrandmother: (draft.maternalGrandmother ?? "").trim(),
+      originVillage: (draft.originVillage ?? "").trim(),
+      confirmingPerson: (draft.confirmingPerson ?? "").trim(),
+      preferredContact: (draft.ancestryPreferredContact ?? "").trim(),
+      phone: (draft.ancestryPhone ?? "").trim(),
+      whatsapp: (draft.ancestryWhatsapp ?? "").trim(),
+      email: (draft.ancestryEmail ?? "").trim(),
+    },
     activity_ids: [...new Set(draft.activityIds)],
     activity_domain_ids: [...new Set(draft.activityDomainIds)],
     skill_ids: skillIds,

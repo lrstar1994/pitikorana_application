@@ -62,9 +62,11 @@ import {
   ProfileMultiSelect,
 } from "./components/profile-multi-select";
 import { FamilyLinkEditor } from "./components/family-link-editor";
+import { DateInput } from "./components/date-input";
 import {
   normalizeGenderValue,
   parseFamilyLinks,
+  serializeFamilyLinks,
 } from "../src/lib/family-links";
 import {
   reconcileShareableSkills,
@@ -81,6 +83,7 @@ import { updateReferenceCascade } from "../src/lib/person-entry-state";
 import {
   createReferenceState,
   flattenReferences,
+  referenceParentOptions,
   type NewReferenceInput,
   type ReferenceEditInput,
   type ReferenceHistoryAction,
@@ -118,6 +121,7 @@ import {
   familyBundleToEntryValues,
   getFamilyRepository,
   mergePersistedFamilyValues,
+  type DerivedSiblingRecord,
   type FamilyBundle,
   type FamilyReferenceRecord,
   type FamilySearchCandidate,
@@ -142,6 +146,7 @@ import {
 import { photoMessages } from "./i18n-photo";
 import { supportMessages } from "./i18n-support";
 import { isSupabaseConfigured } from "../src/lib/supabase";
+import { formatIsoDateToDisplay, isValidDisplayDate, parseDisplayDateToIso } from "../src/lib/date-input";
 import { useAuthSession } from "./hooks/use-auth-session";
 import {
   canAccessArea,
@@ -675,7 +680,7 @@ function CensusPersonTable({ records, language, title }: {
         <thead><tr><th>{t.name}</th><th>{t.taranakaSampana}</th><th>{t.status}</th><th>{t.lastModified}</th><th /></tr></thead>
         <tbody>{records.map((person) => <tr key={person.id}>
           <td><div className="person-cell"><span className="mini-avatar">{person.familyName.slice(0, 1)}</span><strong>{person.familyName} {person.givenName}</strong></div></td>
-          <td><span>{person.razambeName || "—"}</span><small>{[person.taranakaName, person.sampanaName].filter(Boolean).join(" · ") || "—"}</small></td>
+          <td><span>{person.razambeName || "\u2014"}</span><small>{[person.taranakaName, person.sampanaName].filter(Boolean).join(" · ") || "—"}</small></td>
           <td><Badge tone={person.status === "submitted" ? "orange" : person.status === "validated" ? "green" : "blue"}>{censusStatusLabel(person.status, t)}</Badge></td>
           <td>{new Date(person.updatedAt).toLocaleString(language === "fr" ? "fr-FR" : "mg-MG")}</td>
           <td><button className="icon-button" aria-label={t.open} onClick={() => router.push(`/fanisana/olona/${person.id}`)}>→</button></td>
@@ -885,6 +890,10 @@ function migrateEntryValues(values: EntryValues = {}): EntryValues {
     sex: normalizeGenderValue(values.sex),
     father: values.father ?? values["genealogy-0"] ?? "",
     mother: values.mother ?? values["genealogy-1"] ?? "",
+    razambeIdentificationStatus: values.razambeIdentificationStatus ?? (values.ancestryIdentificationStatus === "known" || values.razambe ? "known" : values.ancestryIdentificationStatus === "to_identify" ? "to_identify" : ""),
+    taranakaIdentificationStatus: values.taranakaIdentificationStatus ?? (values.ancestryIdentificationStatus === "known" || values.taranaka ? "known" : values.ancestryIdentificationStatus === "to_identify" ? "to_identify" : ""),
+    proposedRazambeName: values.proposedRazambeName ?? "",
+    proposedTaranakaName: values.proposedTaranakaName ?? "",
     paternalGrandfather: values.paternalGrandfather ?? values["genealogy-2"] ?? "",
     paternalGrandmother: values.paternalGrandmother ?? values["genealogy-3"] ?? "",
     maternalGrandfather: values.maternalGrandfather ?? values["genealogy-4"] ?? "",
@@ -948,8 +957,7 @@ function publicInitialValues(context?: PublicRegistrationPersonContext): EntryVa
 }
 
 function publicDateToIso(value: string): string {
-  const match = value.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  return match ? `${match[3]}-${match[2]}-${match[1]}` : value.trim();
+  return parseDisplayDateToIso(value) ?? "";
 }
 
 function publicRelatives(values: EntryValues): PublicRegistrationInput["relatives"] {
@@ -972,6 +980,20 @@ function markPublicRegistrationSaved(setState: React.Dispatch<React.SetStateActi
   setState("saved");
 }
 
+function publicFullRecordWithIsoDates(values: EntryValues): EntryValues {
+  const normalized: EntryValues = {
+    ...values,
+    birthDate: publicDateToIso(values.birthDate ?? ""),
+    deathDate: publicDateToIso(values.deathDate ?? ""),
+  };
+  for (const field of ["father", "mother", "spouse", "siblingsForAttachment", "childrenForAttachment"] as const) {
+    normalized[field] = serializeFamilyLinks(parseFamilyLinks(values[field] ?? "").map((relative) => ({
+      ...relative,
+      deathDate: publicDateToIso(relative.deathDate ?? ""),
+    })));
+  }
+  return normalized;
+}
 function entryValuesToPublicRegistration(
   values: EntryValues,
   context: PublicRegistrationPersonContext,
@@ -998,15 +1020,18 @@ function entryValuesToPublicRegistration(
     email: values.email ?? "",
     currentAddress: values.address ?? "",
     preferredContact: preferred,
-    razambeId: values.razambe ?? "",
-    taranakaId: values.taranaka ?? "",
-    sampanaId: values.sampana ?? "",
-    attachmentUnknown: !values.razambe,
+    razambeId: values.razambeIdentificationStatus === "known" ? values.razambe ?? "" : "",
+    taranakaId: values.taranakaIdentificationStatus === "known" ? values.taranaka ?? "" : "",
+    sampanaId: values.taranakaIdentificationStatus === "known" ? values.sampana ?? "" : "",
+    razambeIdentificationStatus: values.razambeIdentificationStatus === "known" ? "known" : values.razambeIdentificationStatus === "to_identify" ? "to_identify" : "",
+    taranakaIdentificationStatus: values.taranakaIdentificationStatus === "known" ? "known" : values.taranakaIdentificationStatus === "to_identify" ? "to_identify" : "",
+    proposedRazambeName: values.proposedRazambeName ?? "",
+    proposedTaranakaName: values.proposedTaranakaName ?? "",
     relatives: publicRelatives(values),
     consentVerification: values.censusConsent === "yes",
     consentFamilyLinks: values.genealogyConsent === "yes",
     consentReservedAccess: values.confirmInformation === "yes",
-    fullRecord: values,
+    fullRecord: publicFullRecordWithIsoDates(values),
     website: "",
   };
 }
@@ -1019,27 +1044,35 @@ function sectionStatus(values: EntryValues, requiredKeys: string[], optionalKeys
   return "in_progress";
 }
 
+function familyReferenceCatalog(references: FamilyReferenceRecord[]): ReferenceNode[] {
+  return references.map((reference) => ({
+    id: reference.id,
+    name: reference.name,
+    type: reference.type,
+    aliases: reference.aliases.join(" / ") || "â€”",
+    status: reference.status,
+    count: reference.attachedPeople,
+    note: reference.note,
+    source: reference.source,
+    confirmingPerson: reference.confirmingPerson,
+    sex: reference.sex,
+    spouseName: reference.spouseName,
+    spousePersonId: reference.spousePersonId ?? undefined,
+    spouseOriginVillage: reference.spouseOriginVillage,
+    parentId: reference.parentId ?? undefined,
+    children: [],
+  }));
+}
+
 function familyReferencesToTree(references: FamilyReferenceRecord[]): ReferenceNode[] {
-  const childrenOf = (parentId: string | null): ReferenceNode[] => references
+  const catalog = familyReferenceCatalog(references);
+  const ids = new Set(catalog.map((reference) => reference.id));
+  const childrenOf = (parentId: string): ReferenceNode[] => catalog
     .filter((reference) => reference.parentId === parentId)
-    .map((reference) => ({
-      id: reference.id,
-      name: reference.name,
-      type: reference.type,
-      aliases: reference.aliases.join(" / ") || "—",
-      status: reference.status,
-      count: reference.attachedPeople,
-      note: reference.note,
-      source: reference.source,
-      confirmingPerson: reference.confirmingPerson,
-      sex: reference.sex,
-      spouseName: reference.spouseName,
-      spousePersonId: reference.spousePersonId ?? undefined,
-      spouseOriginVillage: reference.spouseOriginVillage,
-      parentId: reference.parentId ?? undefined,
-      children: childrenOf(reference.id),
-    }));
-  return childrenOf(null);
+    .map((reference) => ({ ...reference, children: childrenOf(reference.id) }));
+  return catalog
+    .filter((reference) => !reference.parentId || !ids.has(reference.parentId))
+    .map((reference) => ({ ...reference, children: childrenOf(reference.id) }));
 }
 
 export type PublicRegistrationPersonContext = {
@@ -1073,11 +1106,13 @@ export function PersonForm({ id, language, context = "private", publicRegistrati
   const [lastSaveKind, setLastSaveKind] = useState<"auto" | "manual" | null>(null);
   const [modeNotice, setModeNotice] = useState(false);
   const [referenceState, saveReferenceState] = useReferenceState();
+  const [referenceCatalog, setReferenceCatalog] = useState<ReferenceNode[]>([]);
   const [newReference, setNewReference] = useState<{ type: ReferenceNode["type"]; parentId?: string } | null>(null);
   const [remoteSaveState, setRemoteSaveState] = useState<RemoteSaveState>(
     isSupabaseConfigured ? "idle" : "unavailable",
   );
   const [familyLinkSaveState, setFamilyLinkSaveState] = useState<FamilyLinkSaveState>("idle");
+  const [derivedSiblings, setDerivedSiblings] = useState<DerivedSiblingRecord[]>([]);
   const [storedPhoto, setStoredPhoto] = useState<ProfilePhoto | null>(null);
   const [pendingPhoto, setPendingPhoto] = useState<File | null>(null);
   const [pendingPhotoPreview, setPendingPhotoPreview] = useState("");
@@ -1153,16 +1188,18 @@ export function PersonForm({ id, language, context = "private", publicRegistrati
         try {
           const references = await getPublicRegistrationRepository().listFamilyReferences();
           if (cancelled) return;
-          const childrenOf = (parentId: string | null): ReferenceNode[] => references
-            .filter((reference) => reference.parentId === parentId)
-            .map((reference) => ({
-              id: reference.id,
-              name: reference.name,
-              type: (reference.type.charAt(0).toUpperCase() + reference.type.slice(1)) as ReferenceNode["type"],
-              aliases: "", status: "Voamarina", count: 0,
-              parentId: reference.parentId ?? undefined,
-              children: childrenOf(reference.id),
-            }));
+          const catalog: ReferenceNode[] = references.map((reference) => ({
+            id: reference.id,
+            name: reference.name,
+            type: (reference.type.charAt(0).toUpperCase() + reference.type.slice(1)) as ReferenceNode["type"],
+            aliases: "", status: "Voamarina", count: 0,
+            parentId: reference.parentId ?? undefined,
+            children: [],
+          }));
+          const childrenOf = (parentId: string | null): ReferenceNode[] => catalog
+            .filter((reference) => (reference.parentId ?? null) === parentId)
+            .map((reference) => ({ ...reference, children: childrenOf(reference.id) }));
+          setReferenceCatalog(catalog);
           saveReferenceState(createReferenceState(childrenOf(null)));
           setRemoteSaveState("idle");
         } catch {
@@ -1173,17 +1210,20 @@ export function PersonForm({ id, language, context = "private", publicRegistrati
       if (personId) setRemoteSaveState("loading");
       try {
         const familyRepository = getFamilyRepository();
-        const [bundle, family, references, needs, photo, validationState] = await Promise.all([
+        const [bundle, family, derivedFamilySiblings, references, needs, photo, validationState] = await Promise.all([
           personId ? getPersonContactRepository().loadPersonBundle(personId) : Promise.resolve(null),
           personId ? familyRepository.loadFamilyBundle(personId) : Promise.resolve(null),
+          personId ? familyRepository.listDerivedSiblings(personId).catch(() => []) : Promise.resolve([]),
           familyRepository.listReferenceNodes(),
           personId ? getPersonNeedsRepository().listPersonNeeds(personId) : Promise.resolve([]),
           personId ? getProfilePhotoRepository().getPersonProfilePhoto(personId).catch(() => null) : Promise.resolve(null),
           personId ? getValidationRepository().getPersonRecordValidation(personId).catch(() => null) : Promise.resolve(null),
         ]);
         if (cancelled) return;
+        setReferenceCatalog(familyReferenceCatalog(references));
         saveReferenceState(createReferenceState(familyReferencesToTree(references)));
         setStoredPhoto(photo);
+        setDerivedSiblings(derivedFamilySiblings);
         setPhotoSaveState(photo ? "saved" : "idle");
         if (bundle) {
           personIdRef.current = bundle.person.id;
@@ -1278,6 +1318,8 @@ export function PersonForm({ id, language, context = "private", publicRegistrati
           parsePersonNeeds(values.personNeeds),
         );
         const persistedFamilyValues = familyBundleToEntryValues(savedBundle.family);
+        const refreshedSiblings = await getFamilyRepository().listDerivedSiblings(savedBundle.person.id).catch(() => []);
+        setDerivedSiblings(refreshedSiblings);
         const persistedNeedValues = {
           personNeeds: serializePersonNeeds(savedNeeds),
           hasNeeds: savedNeeds.length > 0 ? "yes" : "no",
@@ -1324,6 +1366,7 @@ export function PersonForm({ id, language, context = "private", publicRegistrati
                 profilePhotoVisibilityFromForm(values.photoVisibility),
               );
               setStoredPhoto(photo);
+
               setPhotoToArchiveId("");
             } else if (photoToArchiveId) {
               await repository.archivePersonProfilePhoto(photoToArchiveId);
@@ -1410,10 +1453,16 @@ export function PersonForm({ id, language, context = "private", publicRegistrati
   const identityStatus = sectionStatus(values, identityRequired, ["birthDate", "birthYear", "phone", "whatsapp", "email", "facebookName", "facebookUrl"]);
   const familyLinksPending = ["childrenForAttachment", "siblingsForAttachment"].some((key) =>
     parseFamilyLinks(values[key] ?? "").some((record) => record.source === "provisional" || record.possibleDuplicate));
+  const ancestryRequiredFields = [
+    "razambeIdentificationStatus",
+    "taranakaIdentificationStatus",
+    ...(values.razambeIdentificationStatus === "known" && !values.proposedRazambeName ? ["razambe"] : []),
+    ...(values.taranakaIdentificationStatus === "known" && !values.proposedTaranakaName ? ["taranaka"] : []),
+  ];
   const familyStatus = sectionStatus(
     values,
-    ["razambe", "taranaka", "sampana"],
-    ["father", "mother", "spouse", "childrenForAttachment", "siblingsForAttachment"],
+    ancestryRequiredFields,
+    ["sampana", "proposedRazambeName", "proposedTaranakaName", "father", "mother", "spouse", "childrenForAttachment", "siblingsForAttachment", "paternalGrandfather", "paternalGrandmother", "maternalGrandfather", "maternalGrandmother", "originVillage", "confirmingPerson"],
     selectedReferencePending || familyLinksPending,
   );
   const profileValues = ["currentActivity", "activityDomain", "currentStudies", "training", "previousExperiences", "diplomasLearning", "skills", "shareableSkills", "interests"];
@@ -1432,7 +1481,9 @@ export function PersonForm({ id, language, context = "private", publicRegistrati
     (values.facebookName || values.facebookUrl) && "facebookVisibility",
   ].filter((key): key is string => Boolean(key));
   const consentStatus = sectionStatus(values, [...requiredContactVisibility, "censusConsent", "confirmInformation", "genealogyConsent"], ["preferredContact", "notifications"]);
-  const privateMissingRequired = [...identityRequired, "razambe", "taranaka", "sampana", ...requiredContactVisibility, "censusConsent", "confirmInformation", "genealogyConsent"].filter((key) => !values[key]).length + (!values.birthDate && !values.birthYear ? 1 : 0);
+  const invalidCompleteDates = [values.birthDate, values.lifeStatus === "dead" ? values.deathDate : ""]
+    .filter((value) => Boolean(value) && !isValidDisplayDate(value ?? "" )).length;
+  const privateMissingRequired = [...identityRequired, ...ancestryRequiredFields, ...requiredContactVisibility, "censusConsent", "confirmInformation", "genealogyConsent"].filter((key) => !values[key]).length + (!values.birthDate && !values.birthYear ? 1 : 0) + invalidCompleteDates;
   const missingConsents = ["censusConsent", "confirmInformation", "genealogyConsent"].filter((key) => values[key] !== "yes").length;
   const publicRequired = ["placeOfBirth", "phone", "email", "father", "mother"].filter((key) => !values[key]).length;
   const missingRequired = privateMissingRequired + (isPublicRegistration ? publicRequired + missingConsents : 0);
@@ -1518,9 +1569,27 @@ export function PersonForm({ id, language, context = "private", publicRegistrati
     }
   };
   const addNewReference = async (input: NewReferenceInput) => {
+    if (isPublicRegistration) {
+      if (input.type === "Razambe") {
+        setValue("razambeIdentificationStatus", "known");
+        setValue("razambe", "");
+        setValue("proposedRazambeName", input.name.trim());
+      } else if (input.type === "Taranaka") {
+        setValue("taranakaIdentificationStatus", "known");
+        setValue("taranaka", "");
+        setValue("sampana", "");
+        setValue("proposedTaranakaName", input.name.trim());
+      } else {
+        setRemoteSaveState("error");
+        return;
+      }
+      setNewReference(null);
+      return;
+    }
     try {
       const id = await getFamilyRepository().proposeReferenceNode(input);
       const references = await getFamilyRepository().listReferenceNodes();
+      setReferenceCatalog(familyReferenceCatalog(references));
       saveReferenceState(createReferenceState(familyReferencesToTree(references)));
       setValue(input.type.toLocaleLowerCase(), id);
       setNewReference(null);
@@ -1568,6 +1637,7 @@ export function PersonForm({ id, language, context = "private", publicRegistrati
   const shared = {
     language,
     publicRegistration: isPublicRegistration,
+    derivedSiblings,
     t,
     values,
     setValue,
@@ -1628,13 +1698,14 @@ export function PersonForm({ id, language, context = "private", publicRegistrati
     {mode === "guided"
       ? <GuidedPersonEntry {...shared} step={guidedStep} setStep={setGuidedStep} identityStatus={identityStatus} familyStatus={familyStatus} profileStatus={profileStatus} photoStatus={photoStatus} consentStatus={consentStatus} reviewStatus={reviewStatus} sections={sections} missingRequired={missingRequired} missingConsents={missingConsents} submitted={submitted} busy={actionBusy} onDraft={saveDraftAndExit} onFinish={finishForValidation} />
       : <GroupedPersonEntry {...shared} sections={sections} missingRequired={missingRequired} missingConsents={missingConsents} submitted={submitted} busy={actionBusy} onOpenSection={openGroupedSection} onDraft={saveDraftAndExit} onFinish={finishForValidation} />}
-    {newReference && <ReferenceProposalDialog language={language} initialType={newReference.type} initialParent={newReference.parentId} state={referenceState} onClose={() => setNewReference(null)} onSave={addNewReference} />}
+    {newReference && <ReferenceProposalDialog language={language} initialType={newReference.type} initialParent={newReference.parentId} availableReferences={referenceCatalog} razambeId={values.razambe} lockType={isPublicRegistration} publicContext={isPublicRegistration} onClose={() => setNewReference(null)} onSave={addNewReference} />}
   </>;
 }
 
 type EntrySharedProps = {
   language: Language;
   publicRegistration: boolean;
+  derivedSiblings: DerivedSiblingRecord[];
   t: Record<string, string>;
   values: EntryValues;
   setValue: (key: string, value: string) => void;
@@ -1760,16 +1831,16 @@ function IdentityFields(props: EntrySharedProps & { includeContacts: boolean }) 
         }
       }} options={[option.empty, { value: "living", label: t.living }, { value: "dead", label: t.dead }, option.confirm]} />
       {values.lifeStatus === "dead" && <>
-        <label>{t.deathDate}<input value={values.deathDate ?? ""} onChange={(event) => {
-          setValue("deathDate", event.target.value);
-          if (event.target.value.trim()) setValue("deathYear", "");
-        }} inputMode="numeric" placeholder={t.birthDatePlaceholder} pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}" /></label>
+        <label>{t.deathDate}<DateInput title={t.birthDatePlaceholder} value={values.deathDate ?? ""} onValueChange={(value) => {
+          setValue("deathDate", value);
+          if (value.trim()) setValue("deathYear", "");
+        }} /></label>
         <label>{t.deathYear}<input value={values.deathYear ?? ""} onChange={(event) => {
           setValue("deathYear", event.target.value);
           if (event.target.value.trim()) setValue("deathDate", "");
         }} inputMode="numeric" maxLength={4} placeholder="AAAA" /><small>{t.deathYearOnly}</small></label>
       </>}
-      <label>{t.birthDate}<input {...inputBinding(values, setValue, "birthDate")} inputMode="numeric" placeholder={t.birthDatePlaceholder} pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}" /></label>
+      <label>{t.birthDate}<DateInput title={t.birthDatePlaceholder} value={values.birthDate ?? ""} onValueChange={(value) => setValue("birthDate", value)} /></label>
       <label>{t.birthYear}<input {...inputBinding(values, setValue, "birthYear")} inputMode="numeric" maxLength={4} placeholder="AAAA" /><small>{t.birthYearOnly}</small></label>
       <label>{t.placeOfBirth}<input {...inputBinding(values, setValue, "placeOfBirth")} /></label>
     </div>
@@ -1832,23 +1903,60 @@ function FamilyFields(props: EntrySharedProps) {
         Object.entries(next).forEach(([field, fieldValue]) => {
           if (values[field] !== fieldValue) setValue(field, fieldValue);
         });
+        if (key === "razambe") setValue("proposedRazambeName", "");
+        if (key === "taranaka") setValue("proposedTaranakaName", "");
       }
     }}
-    options={[{ value: "", label: t.choose }, ...nodes.map((node) => ({ value: node.id, label: `${node.name}${node.status === "Mbola hohamarinina" ? ` · ${t.pendingReferenceStatus}` : ""}` })), { value: "__new__", label: newReferenceOption }]}
+    options={[
+      { value: "", label: t.choose },
+      ...nodes.map((node) => ({ value: node.id, label: `${node.name}${node.status === "Mbola hohamarinina" ? ` \u00b7 ${t.pendingReferenceStatus}` : ""}` })),
+      ...(!props.publicRegistration || type !== "Sampana" ? [{ value: "__new__", label: newReferenceOption }] : []),
+    ]}
   />;
+  const explicitSiblingIds = new Set(parseFamilyLinks(values.siblingsForAttachment ?? "").map((sibling) => sibling.personId).filter(Boolean));
+  const displayedDerivedSiblings = props.derivedSiblings.filter((sibling) => !explicitSiblingIds.has(sibling.personId));
+  const setIdentificationStatus = (kind: "razambe" | "taranaka", status: string) => {
+    const key = kind === "razambe" ? "razambeIdentificationStatus" : "taranakaIdentificationStatus";
+    setValue(key, status);
+    if (status === "to_identify") {
+      setValue(kind, "");
+      setValue(kind === "razambe" ? "proposedRazambeName" : "proposedTaranakaName", "");
+      if (kind === "taranaka") setValue("sampana", "");
+    }
+  };
   return <>
-    <div className="family-cascade">{selector("Razambe", "razambe", razambe)}{selector("Taranaka", "taranaka", taranaka, values.razambe, !values.razambe)}{selector("Sampana", "sampana", sampana, values.taranaka, !values.taranaka)}</div>
+    <fieldset className="ancestry-choice"><legend>{t.razambeIdentificationQuestion}</legend>
+      <label><input type="radio" name="razambe-identification" value="known" checked={values.razambeIdentificationStatus === "known"} onChange={() => setIdentificationStatus("razambe", "known")} /> {t.identificationKnown}</label>
+      <label><input type="radio" name="razambe-identification" value="to_identify" checked={values.razambeIdentificationStatus === "to_identify"} onChange={() => setIdentificationStatus("razambe", "to_identify")} /> {t.identificationToIdentify}</label>
+      {!values.razambeIdentificationStatus && <small>{t.identificationRequired}</small>}
+    </fieldset>
+    {values.razambeIdentificationStatus === "known" && <div className="family-cascade">
+      {selector("Razambe", "razambe", razambe)}
+      {values.proposedRazambeName && <p className="reference-feedback proposed-reference">{t.proposedReference}: <strong>{values.proposedRazambeName}</strong></p>}
+    </div>}
+    <fieldset className="ancestry-choice"><legend>{t.taranakaIdentificationQuestion}</legend>
+      <label><input type="radio" name="taranaka-identification" value="known" checked={values.taranakaIdentificationStatus === "known"} onChange={() => setIdentificationStatus("taranaka", "known")} /> {t.identificationKnown}</label>
+      <label><input type="radio" name="taranaka-identification" value="to_identify" checked={values.taranakaIdentificationStatus === "to_identify"} onChange={() => setIdentificationStatus("taranaka", "to_identify")} /> {t.identificationToIdentify}</label>
+      {!values.taranakaIdentificationStatus && <small>{t.identificationRequired}</small>}
+    </fieldset>
+    {values.taranakaIdentificationStatus === "known" && <div className="family-cascade">
+      {selector("Taranaka", "taranaka", taranaka, values.razambe)}
+      {values.proposedTaranakaName && <p className="reference-feedback proposed-reference">{t.proposedReference}: <strong>{values.proposedTaranakaName}</strong></p>}
+      {values.taranaka && selector("Sampana", "sampana", sampana, values.taranaka)}
+    </div>}
     <div className="family-person-editors">
       <FamilyLinkEditor kind="father" t={t} value={values.father ?? ""} onChange={(value) => setValue("father", value)} searchPeople={searchPeople} allowPrivateNavigation={!props.publicRegistration} />
       <FamilyLinkEditor kind="mother" t={t} value={values.mother ?? ""} onChange={(value) => setValue("mother", value)} searchPeople={searchPeople} allowPrivateNavigation={!props.publicRegistration} />
       <FamilyLinkEditor kind="spouse" t={t} value={values.spouse ?? ""} onChange={(value) => setValue("spouse", value)} searchPeople={searchPeople} allowPrivateNavigation={!props.publicRegistration} />
     </div>
     <div className="entry-field-grid family-essential">
+      <label>{t.originVillage}<input {...inputBinding(values, setValue, "originVillage")} /></label>
       <label>{t.confirmingPerson}<input {...inputBinding(values, setValue, "confirmingPerson")} /></label>
     </div>
     <div className="family-person-editors">
       <FamilyLinkEditor kind="child" t={t} value={values.childrenForAttachment ?? ""} onChange={(value) => setValue("childrenForAttachment", value)} searchPeople={searchPeople} allowPrivateNavigation={!props.publicRegistration} />
-      <FamilyLinkEditor kind="sibling" t={t} value={values.siblingsForAttachment ?? ""} onChange={(value) => setValue("siblingsForAttachment", value)} searchPeople={searchPeople} allowPrivateNavigation={!props.publicRegistration} />
+      {!props.publicRegistration && <DerivedSiblingsBlock siblings={displayedDerivedSiblings} t={t} />}
+      <FamilyLinkEditor kind="sibling" t={{ ...t, siblingsToLink: t.addAnotherSibling, addSiblingPerson: t.addAnotherSibling }} value={values.siblingsForAttachment ?? ""} onChange={(value) => setValue("siblingsForAttachment", value)} searchPeople={searchPeople} allowPrivateNavigation={!props.publicRegistration} />
     </div>
     <button className="family-more-toggle" onClick={() => setOpenSections((current) => ({ ...current, moreFamily: !current.moreFamily }))}>{openSections.moreFamily ? "−" : "+"} {t.moreFamilyLinks}</button>
     {openSections.moreFamily && <div className="entry-field-grid family-more">
@@ -1858,6 +1966,22 @@ function FamilyFields(props: EntrySharedProps) {
       <label>{t.maternalGrandmother}<input {...inputBinding(values, setValue, "maternalGrandmother")} /></label>
     </div>}
   </>;
+}
+
+function DerivedSiblingsBlock({ siblings, t }: { siblings: DerivedSiblingRecord[]; t: Record<string, string> }) {
+  return <section className="derived-siblings-block">
+    <div className="family-person-heading"><div><strong>{t.derivedSiblingsTitle}</strong><small>{t.parentChildSourceOfTruth}</small></div></div>
+    {siblings.length === 0
+      ? <p className="family-person-empty">{t.noDerivedSiblings}</p>
+      : <div className="derived-siblings-list">{siblings.map((sibling) => <article key={sibling.personId}>
+        <div className="family-person-avatar">{sibling.sex === "female" ? t.female.slice(0, 1) : sibling.sex === "male" ? t.male.slice(0, 1) : "â€”"}</div>
+        <div><strong>{sibling.familyName} {sibling.givenName}</strong>{sibling.usageName && <small>{sibling.usageName}</small>}
+          <span>{sibling.kind === "full" ? t.sameFatherMother : sibling.kind === "paternal_half" ? t.sameFatherOnly : t.sameMotherOnly}</span>
+          <small>{sibling.sharedFather && sibling.sharedMother ? t.sharedFatherMotherOrigin : sibling.sharedFather ? t.sharedFatherOrigin : t.sharedMotherOrigin}</small>
+        </div>
+        <Badge tone={sibling.status === "verified" ? "green" : "orange"}>{sibling.status === "verified" ? t.confirmedRelationship : t.relationshipToVerify}</Badge>
+      </article>)}</div>}
+  </section>;
 }
 
 function ProfileFields({ language, t, values, setValue }: EntrySharedProps) {
@@ -2009,11 +2133,14 @@ function ConsentFields({ t, values, setValue }: EntrySharedProps) {
   return <div className="consent-cards">{fields.map(([key, label], index) => <label key={key} className={index < 3 ? "required-consent" : ""}><strong>{label}</strong><select value={values[key] ?? ""} onChange={(event) => setValue(key, event.target.value)}>{consentOptions(t).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>)}</div>;
 }
 
-function ReferenceProposalDialog({ language, initialType, initialParent = "", state, onClose, onSave }: {
+function ReferenceProposalDialog({ language, initialType, initialParent = "", availableReferences, razambeId = "", lockType = false, publicContext = false, onClose, onSave }: {
   language: Language;
   initialType: ReferenceNode["type"];
   initialParent?: string;
-  state: ReferenceState;
+  availableReferences: ReferenceNode[];
+  razambeId?: string;
+  lockType?: boolean;
+  publicContext?: boolean;
   onClose: () => void;
   onSave: (input: NewReferenceInput) => void;
 }) {
@@ -2030,9 +2157,9 @@ function ReferenceProposalDialog({ language, initialType, initialParent = "", st
   const [spousePersonId, setSpousePersonId] = useState("");
   const [spouseOriginVillage, setSpouseOriginVillage] = useState("");
   const [error, setError] = useState(false);
-  const parents = flattenReferences(state.nodes).filter((node) =>
-    type === "Taranaka" ? node.type === "Razambe" :
-    type === "Sampana" ? node.type === "Taranaka" : false);
+  const parents = referenceParentOptions(availableReferences, type, razambeId);
+  const parentLabel = type === "Taranaka" ? t.taranakaParentRazambe : t.sampanaParentTaranaka;
+  const noParentMessage = type === "Taranaka" ? t.noRazambeParentOptions : t.noTaranakaParentOptions;
   const submit = () => {
     if (!name.trim() || (type !== "Razambe" && !parentId)) {
       setError(true);
@@ -2054,6 +2181,7 @@ function ReferenceProposalDialog({ language, initialType, initialParent = "", st
   };
   const [spouseMatches, setSpouseMatches] = useState<Awaited<ReturnType<ReturnType<typeof getFamilyRepository>["searchPeople"]>>>([]);
   useEffect(() => {
+    if (publicContext) return;
     if (spouseName.trim().length < 2 || spousePersonId) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
@@ -2065,20 +2193,20 @@ function ReferenceProposalDialog({ language, initialType, initialParent = "", st
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [spouseName, spousePersonId]);
+  }, [publicContext, spouseName, spousePersonId]);
   const visibleSpouseMatches = spouseName.trim().length >= 2 && !spousePersonId ? spouseMatches : [];
   return <div className="modal-backdrop" role="presentation">
     <section className="reference-modal" role="dialog" aria-modal="true" aria-labelledby="new-reference-title">
       <div className="panel-heading"><h2 id="new-reference-title">{t.proposalTitle}</h2><button className="icon-button" aria-label={t.close} onClick={onClose}>×</button></div>
       {error && <div className="reference-feedback error">! {t.requiredFields}</div>}
       <div className="reference-form">
-        <label>{t.referenceElementType}<select value={type} onChange={(event) => { setType(event.target.value as ReferenceNode["type"]); setParentId(""); }}><option>Razambe</option><option>Taranaka</option><option>Sampana</option></select></label>
+        <label>{t.referenceElementType}{lockType ? <strong>{type}</strong> : <select value={type} onChange={(event) => { setType(event.target.value as ReferenceNode["type"]); setParentId(""); }}><option>Razambe</option><option>Taranaka</option><option>Sampana</option></select>}</label>
         <label>{t.proposalName}<input value={name} onChange={(event) => setName(event.target.value)} /></label>
         <label>{t.proposalAlias}<input value={alias} onChange={(event) => setAlias(event.target.value)} /></label>
         <label>{t.sex}<select value={sex} onChange={(event) => setSex(event.target.value as "" | "male" | "female")}><option value="">{t.choose}</option><option value="male">{t.male}</option><option value="female">{t.female}</option></select></label>
-        {type !== "Razambe" && <label>{t.proposalParent}<select value={parentId} onChange={(event) => setParentId(event.target.value)}><option value="">{t.choose}</option>{parents.map((node) => <option value={node.id} key={node.id}>{node.name}</option>)}</select></label>}
+        {type !== "Razambe" && (parents.length > 0 ? <label>{parentLabel}<select required aria-required="true" value={parentId} onChange={(event) => { setParentId(event.target.value); setError(false); }}><option value="">{t.choose}</option>{parents.map((node) => <option value={node.id} key={node.id}>{node.name}</option>)}</select></label> : <div className="reference-feedback" role="status">{noParentMessage}</div>)}
         <label className="spouse-reference-field">{t.spouseNameOptional}<input value={spouseName} onChange={(event) => { setSpouseName(event.target.value); setSpousePersonId(""); }} />
-          {visibleSpouseMatches.length > 0 && <span className="reference-person-suggestions">{visibleSpouseMatches.map((person) => <button type="button" key={person.id} onClick={() => { setSpouseName(`${person.familyName} ${person.givenName}`.trim()); setSpousePersonId(person.id); }}>{person.familyName} {person.givenName}<small>{person.birthYear ?? "—"} · {person.sampanaName || "—"}</small></button>)}</span>}
+          {visibleSpouseMatches.length > 0 && <span className="reference-person-suggestions">{visibleSpouseMatches.map((person) => <button type="button" key={person.id} onClick={() => { setSpouseName(`${person.familyName} ${person.givenName}`.trim()); setSpousePersonId(person.id); }}>{person.familyName} {person.givenName}<small>{person.birthYear ?? "—"} · {person.sampanaName || "\u2014"}</small></button>)}</span>}
           {spousePersonId && <small className="linked-person-note">✓ {t.existingPersonLinked}</small>}
         </label>
         <label>{t.spouseOriginVillageOptional}<input value={spouseOriginVillage} onChange={(event) => setSpouseOriginVillage(event.target.value)} /></label>
@@ -2104,6 +2232,7 @@ function PersistentPersonDetail({ id, language }: { id: string; language: Langua
   const [contacts, setContacts] = useState<PersonContact[]>([]);
   const [consents, setConsents] = useState<PersonConsent[]>([]);
   const [family, setFamily] = useState<FamilyBundle | null>(null);
+  const [derivedSiblings, setDerivedSiblings] = useState<DerivedSiblingRecord[]>([]);
   const [auditEntries, setAuditEntries] = useState<AuditLogRecord[]>([]);
   const [validationPanel, setValidationPanel] = useState<"correction" | "history" | null>(null);
   const [validationNotice, setValidationNotice] = useState("");
@@ -2118,15 +2247,17 @@ function PersistentPersonDetail({ id, language }: { id: string; language: Langua
     }
     setState("loading");
     try {
-      const [loaded, loadedFamily, loadedAudit] = await Promise.all([
+      const [loaded, loadedFamily, loadedDerivedSiblings, loadedAudit] = await Promise.all([
         getPersonContactRepository().loadPersonBundle(id),
         getFamilyRepository().loadFamilyBundle(id),
+        getFamilyRepository().listDerivedSiblings(id).catch(() => []),
         getValidationRepository().listPersonAudit(id),
       ]);
       setPerson(loaded?.person ?? null);
       setContacts(loaded?.contacts ?? []);
       setConsents(loaded?.consents ?? []);
       setFamily(loadedFamily);
+      setDerivedSiblings(loadedDerivedSiblings);
       setAuditEntries(loadedAudit);
       setState(loaded ? "ready" : "error");
     } catch {
@@ -2150,7 +2281,7 @@ function PersistentPersonDetail({ id, language }: { id: string; language: Langua
       <div>
         <span className="eyebrow">{t.realData} · {person.id}</span>
         <h1>{person.familyName} {person.givenName}</h1>
-        <p>{person.sex === "male" ? t.male : person.sex === "female" ? t.female : t.sexNotProvided} · {person.birthDate ?? person.birthYear ?? "—"} · {person.currentCity || "—"}</p>
+        <p>{person.sex === "male" ? t.male : person.sex === "female" ? t.female : t.sexNotProvided} · {formatIsoDateToDisplay(person.birthDate) || person.birthYear || "\u2014"} · {person.currentCity || "—"}</p>
         <div className="badges"><Badge tone={person.status === "submitted" ? "orange" : person.status === "validated" ? "green" : "blue"}>{censusStatusLabel(person.status, t)}</Badge></div>
       </div>
       <div className="hero-actions record-actions">
@@ -2164,8 +2295,9 @@ function PersistentPersonDetail({ id, language }: { id: string; language: Langua
       <section className="panel"><div className="panel-heading"><h2>{t.residence}</h2></div><dl><dt>{t.addressDistrict}</dt><dd>{person.currentAddress || "—"}</dd><dt>{t.cityCommune}</dt><dd>{person.currentCity || "—"}</dd><dt>{t.region}</dt><dd>{person.currentRegion || "—"}</dd><dt>{t.country}</dt><dd>{person.currentCountry || "—"}</dd></dl></section>
       <section className="panel"><div className="panel-heading"><h2>{t.contactsFilter}</h2></div>{contacts.length === 0 ? <p>{t.noContactRecorded}</p> : <dl>{contacts.map((contact) => <div key={contact.id ?? `${contact.type}-${contact.label}-${contact.value}`}><dt>{contact.type === "phone" ? t.phoneField : contact.type === "whatsapp" ? t.whatsappField : contact.type === "email" ? t.emailField : t.facebookAccount}</dt><dd>{contact.value} {contact.preferred && <Badge tone="blue">{t.preferredContactBadge}</Badge>}<small>{contact.visibility === "taranaka" ? t.taranakaVisibility : contact.visibility === "validated_members" ? t.validatedMembersVisibility : t.requestOnlyVisibility}</small></dd></div>)}</dl>}</section>
       <section className="panel"><div className="panel-heading"><h2>{t.consentsTitle}</h2></div>{consents.length === 0 ? <p>{t.noConsentRecorded}</p> : <div className="status-list">{consents.map((consent) => <p key={consent.id ?? consent.type}><Badge tone={consent.status === "granted" ? "green" : consent.status === "refused" ? "red" : "orange"}>{consent.status === "granted" ? t.yes : consent.status === "refused" ? t.no : consent.status === "deceased" ? t.deceased : t.consentPending}</Badge> {consent.type === "census_registration" ? t.censusAgreement : consent.type === "information_confirmation" ? t.confirmInformationConsent : consent.type === "member_genealogy" ? t.genealogyAppearanceConsent : consent.type === "photo_storage" ? t.photoStorageConsent : consent.type === "notifications" ? t.notificationConsent : consent.type === "public_authorization" ? t.publicAuthorizationConsent : t.accountLinkConsent}</p>)}</div>}</section>
-      <section className="panel"><div className="panel-heading"><h2>{t.familyLinks}</h2></div><dl><dt>{t.razambe}</dt><dd>{person.razambeName || "—"}</dd><dt>{t.taranaka}</dt><dd>{person.taranakaName || "—"}</dd><dt>{t.sampana}</dt><dd>{person.sampanaName || "—"}</dd></dl></section>
+      <section className="panel"><div className="panel-heading"><h2>{t.familyLinks}</h2></div><dl><dt>{t.razambeIdentificationStatus}</dt><dd>{person.razambeIdentificationStatus === "known" ? t.identificationKnown : t.identificationToIdentify}</dd><dt>{t.razambe}</dt><dd>{person.razambeName || "\u2014"}</dd><dt>{t.taranakaIdentificationStatus}</dt><dd>{person.taranakaIdentificationStatus === "known" ? t.identificationKnown : t.identificationToIdentify}</dd><dt>{t.taranaka}</dt><dd>{person.taranakaName || "\u2014"}</dd><dt>{t.sampana}</dt><dd>{person.sampanaName || "\u2014"}</dd><dt>{t.originVillage}</dt><dd>{person.originVillage || "\u2014"}</dd><dt>{t.confirmingPerson}</dt><dd>{person.confirmingPerson || "\u2014"}</dd></dl></section>
       <section className="panel"><div className="panel-heading"><h2>{t.parents} · {t.spouse}</h2></div><dl><dt>{t.father}</dt><dd>{family?.father.map((item) => `${item.familyName} ${item.givenName}`).join(", ") || "—"}</dd><dt>{t.mother}</dt><dd>{family?.mother.map((item) => `${item.familyName} ${item.givenName}`).join(", ") || "—"}</dd><dt>{t.spouse}</dt><dd>{family?.spouse.map((item) => `${item.familyName} ${item.givenName}`).join(", ") || "—"}</dd><dt>{t.childrenToLink}</dt><dd>{family?.children.map((item) => `${item.familyName} ${item.givenName}`).join(", ") || "—"}</dd><dt>{t.siblingsToLink}</dt><dd>{family?.siblings.map((item) => `${item.familyName} ${item.givenName}`).join(", ") || "—"}</dd></dl></section>
+      <DerivedSiblingsBlock siblings={derivedSiblings.filter((sibling) => !family?.siblings.some((legacy) => legacy.personId === sibling.personId))} t={t} />
       <section className="panel"><div className="panel-heading"><h2>{t.activitySkills}</h2></div><dl><dt>{t.currentActivity}</dt><dd>{person.activityIds.join(", ") || "—"}</dd><dt>{t.skills}</dt><dd>{person.skillIds.join(", ") || "—"}</dd><dt>{t.interests}</dt><dd>{person.interestIds.join(", ") || "—"}</dd></dl></section>
       <PersonNeedsPanel personId={person.id} language={language} />
     </div>
@@ -2489,7 +2621,7 @@ function ReferenceScreen({ language }: { language: Language }) {
             filteredNodes.map((node) => <TreeNode key={node.id} node={node} depth={0} open={open} setOpen={setOpen} language={language} menuNode={menuNode} setMenuNode={setMenuNode} onAction={handleRowAction} />)}
         </div>
       </section>
-      {proposalOpen && <ReferenceProposalDialog language={language} initialType={proposalType} initialParent={proposalParent} state={referenceState} onClose={() => setProposalOpen(false)} onSave={submitProposal} />}
+      {proposalOpen && <ReferenceProposalDialog language={language} initialType={proposalType} initialParent={proposalParent} availableReferences={allNodes} onClose={() => setProposalOpen(false)} onSave={submitProposal} />}
       {actionDialog && <ReferenceActionDialog
         language={language}
         mode={actionDialog.mode}
@@ -2520,6 +2652,7 @@ function ReferenceActionDialog({ language, mode, node, state, onClose, onEdit, o
   mode: "view" | "edit" | "alias" | "people" | "history";
   node: ReferenceNode;
   state: ReferenceState;
+  lockType?: boolean;
   onClose: () => void;
   onEdit: (node: ReferenceNode, input: ReferenceEditInput) => void;
   onAlias: (node: ReferenceNode, alias: string) => void;
@@ -2585,7 +2718,7 @@ function ReferenceActionDialog({ language, mode, node, state, onClose, onEdit, o
       {mode === "people" && <div className="reference-dialog-list">
         {attachedState === "loading" ? <p>{t.databaseLoading}</p> :
           attachedState === "error" ? <p>! {t.referenceError}</p> :
-          attached.length ? attached.map((person) => <article key={person.id}><strong>{person.familyName} {person.givenName}</strong><small>{person.taranakaName || "—"} · {person.sampanaName || "—"}</small></article>) :
+          attached.length ? attached.map((person) => <article key={person.id}><strong>{person.familyName} {person.givenName}</strong><small>{person.taranakaName || "\u2014"} · {person.sampanaName || "\u2014"}</small></article>) :
           <p>{t.noAttachedPeople}</p>}
       </div>}
       {mode === "history" && <div className="reference-dialog-list history">{history.length ? history.map((entry) => <article key={entry.id}><div><strong>{referenceHistoryLabel(entry.action, t)}</strong><time>{new Date(entry.createdAt).toLocaleString(language === "fr" ? "fr-FR" : "mg-MG")}</time></div><small>{entry.actor}</small><p>{entry.oldValue} → {entry.newValue}</p></article>) : <p>{t.noHistory}</p>}</div>}

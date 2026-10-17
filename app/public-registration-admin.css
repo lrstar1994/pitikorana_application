@@ -12,3 +12,4 @@
 .public-registration-comparison section{padding:10px;border-radius:8px;background:#f6f9fe;border:1px solid #dce7f6}
 .public-registration-comparison section+section{background:#fff8ef;border-color:#ffd7a8}
 @media(max-width:700px){.public-registration-comparison>div{grid-template-columns:1fr}}
+.ancestry-to-identify{font-weight:800;color:#9a4300}

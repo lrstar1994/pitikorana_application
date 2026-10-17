@@ -198,6 +198,12 @@ textarea { min-height: 90px; resize: vertical; }
 .family-person-heading button { min-height: 38px; padding-inline: 12px; }
 .family-person-empty { margin: 12px 0 0; color: var(--muted); font-size: .7rem; }
 .family-person-list { display: grid; gap: 8px; margin-top: 12px; }
+.derived-siblings-block { min-width: 0; padding: 14px; border: 1px solid #cbdcf4; border-radius: 10px; background: #f5f9ff; }
+.derived-siblings-list { display: grid; gap: 8px; margin-top: 12px; }
+.derived-siblings-list article { display: grid; grid-template-columns: 34px minmax(0,1fr) auto; align-items: center; gap: 9px; padding: 9px; border: 1px solid #dbe3ed; border-radius: 8px; background: #fff; }
+.derived-siblings-list strong, .derived-siblings-list small, .derived-siblings-list span { display: block; }
+.derived-siblings-list strong { color: var(--navy); font-size: .72rem; }
+.derived-siblings-list small, .derived-siblings-list span { color: var(--muted); font-size: .62rem; }
 .family-person-list article { display: grid; grid-template-columns: 34px minmax(0,1fr) auto; align-items: center; gap: 9px; padding: 9px; border: 1px solid #dbe3ed; border-radius: 8px; background: white; }
 .family-person-avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: white; background: var(--blue); font-size: .7rem; font-weight: 900; }
 .family-person-list strong, .family-person-list small, .family-person-list span, .family-person-list em { display: block; }
@@ -1039,3 +1045,10 @@ dd { margin: 0; font-weight: 700; font-size: .82rem; }
   .discover-signup > small { grid-column: auto; }
   .discover-footer { flex-wrap: wrap; font-size: .8rem; text-align: center; }
 }
+.ancestry-choice{display:grid;gap:10px;margin:0 0 16px;padding:14px 16px;border:1px solid #c9d8ec;border-radius:12px;background:#f7faff}
+.ancestry-choice legend{padding:0 6px;color:#123f7a;font-weight:800}
+.ancestry-choice label{display:flex;align-items:flex-start;gap:9px;font-weight:650}
+.ancestry-choice input{width:auto;margin-top:3px;accent-color:#0b4fac}
+.ancestry-choice small{color:#9a4a00}
+
+input[aria-invalid="true"] { border-color: #b33333; box-shadow: 0 0 0 2px rgba(179, 51, 51, .12); }

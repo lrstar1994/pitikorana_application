@@ -1,4 +1,5 @@
 import { getSupabaseClient, PITIKORANA_DB_SCHEMA } from "./supabase.ts";
+import { normalizeStoredDateToIso } from "./date-input.ts";
 
 export type ValidationStatus =
   | "pending"
@@ -348,8 +349,10 @@ export class ValidationRepository {
     if (filters.status) query = query.eq("status", filters.status);
     if (filters.requestType) query = query.eq("request_type", filters.requestType);
     if (filters.requesterId) query = query.eq("requested_by", filters.requesterId);
-    if (filters.from) query = query.gte("created_at", filters.from);
-    if (filters.to) query = query.lte("created_at", filters.to);
+    const from = normalizeStoredDateToIso(filters.from);
+    const to = normalizeStoredDateToIso(filters.to);
+    if (from) query = query.gte("created_at", from);
+    if (to) query = query.lte("created_at", `${to}T23:59:59.999Z`);
 
     const { data, error } = await query;
     throwValidationError("list_requests", error);

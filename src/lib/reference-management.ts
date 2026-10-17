@@ -78,6 +78,19 @@ export function flattenReferences(nodes: ReferenceNode[]): ReferenceNode[] {
   return nodes.flatMap((node) => [node, ...flattenReferences(node.children)]);
 }
 
+export function referenceParentOptions(
+  nodes: ReferenceNode[],
+  type: ReferenceNode["type"],
+  razambeId = "",
+): ReferenceNode[] {
+  const references = flattenReferences(nodes);
+  if (type === "Taranaka") return references.filter((node) => node.type === "Razambe");
+  if (type === "Sampana") {
+    return references.filter((node) => node.type === "Taranaka" && (!razambeId || node.parentId === razambeId));
+  }
+  return [];
+}
+
 function updateNode(nodes: ReferenceNode[], nodeId: string, updater: (node: ReferenceNode) => ReferenceNode): ReferenceNode[] {
   return nodes.map((node) => node.id === nodeId
     ? updater(node)

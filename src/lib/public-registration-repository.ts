@@ -46,7 +46,10 @@ export type PublicRegistrationInput = {
   razambeId: string;
   taranakaId: string;
   sampanaId: string;
-  attachmentUnknown: boolean;
+  razambeIdentificationStatus: "" | "known" | "to_identify";
+  taranakaIdentificationStatus: "" | "known" | "to_identify";
+  proposedRazambeName: string;
+  proposedTaranakaName: string;
   relatives: PublicRelative[];
   consentVerification: boolean;
   consentFamilyLinks: boolean;
@@ -84,6 +87,7 @@ export type PublicRegistrationValidationReason =
   | "life_status_required"
   | "contact_required"
   | "preferred_contact_missing"
+  | "ancestry_required"
   | "family_required"
   | "parents_required"
   | "consent_required"
@@ -124,12 +128,23 @@ export function validatePublicRegistrationDraft(input: PublicRegistrationInput):
     email: line(input.email).toLowerCase(),
     currentAddress: line(input.currentAddress),
     relatives: input.relatives.map(cleanRelative),
+    proposedRazambeName: line(input.proposedRazambeName),
+    proposedTaranakaName: line(input.proposedTaranakaName),
     fullRecord: Object.fromEntries(Object.entries(input.fullRecord ?? {}).map(([key, value]) => [key, typeof value === "string" ? value : ""])),
     website: line(input.website ?? ""),
   };
   if (cleaned.website) throw new PublicRegistrationValidationError("bot_detected");
   if (normalizePersonSearch(cleaned.searchQuery).length < 5) throw new PublicRegistrationValidationError("search_required");
-  const text = [cleaned.familyName, cleaned.givenNames, cleaned.usageName, cleaned.birthPlace, cleaned.phone, cleaned.email, cleaned.currentAddress, ...Object.values(cleaned.fullRecord)];
+  if (cleaned.razambeIdentificationStatus === "to_identify") {
+    cleaned.razambeId = "";
+    cleaned.proposedRazambeName = "";
+  }
+  if (cleaned.taranakaIdentificationStatus === "to_identify") {
+    cleaned.taranakaId = "";
+    cleaned.sampanaId = "";
+    cleaned.proposedTaranakaName = "";
+  }
+  const text = [cleaned.familyName, cleaned.givenNames, cleaned.usageName, cleaned.birthPlace, cleaned.phone, cleaned.email, cleaned.currentAddress, cleaned.proposedRazambeName, cleaned.proposedTaranakaName, ...Object.values(cleaned.fullRecord)];
   if (text.some((value) => /[<>]/.test(value))) throw new PublicRegistrationValidationError("unsafe_text");
   return cleaned;
 }
@@ -146,6 +161,8 @@ export function validatePublicRegistration(input: PublicRegistrationInput): Publ
     email: line(input.email).toLowerCase(),
     currentAddress: line(input.currentAddress),
     relatives: input.relatives.map(cleanRelative),
+    proposedRazambeName: line(input.proposedRazambeName),
+    proposedTaranakaName: line(input.proposedTaranakaName),
     website: line(input.website ?? ""),
   };
   if (cleaned.website) throw new PublicRegistrationValidationError("bot_detected");
@@ -165,7 +182,16 @@ export function validatePublicRegistration(input: PublicRegistrationInput): Publ
   if (cleaned.preferredContact === "email" ? !cleaned.email : !cleaned.phone) {
     throw new PublicRegistrationValidationError("preferred_contact_missing");
   }
-  if (!cleaned.attachmentUnknown && !cleaned.razambeId) {
+  if (cleaned.razambeIdentificationStatus !== "known" && cleaned.razambeIdentificationStatus !== "to_identify") {
+    throw new PublicRegistrationValidationError("ancestry_required");
+  }
+  if (cleaned.taranakaIdentificationStatus !== "known" && cleaned.taranakaIdentificationStatus !== "to_identify") {
+    throw new PublicRegistrationValidationError("ancestry_required");
+  }
+  if (cleaned.razambeIdentificationStatus === "known" && !cleaned.razambeId && !cleaned.proposedRazambeName) {
+    throw new PublicRegistrationValidationError("family_required");
+  }
+  if (cleaned.taranakaIdentificationStatus === "known" && !cleaned.taranakaId && !cleaned.proposedTaranakaName) {
     throw new PublicRegistrationValidationError("family_required");
   }
   const father = cleaned.relatives.find((item) => item.kind === "father");
@@ -190,6 +216,7 @@ export function validatePublicRegistration(input: PublicRegistrationInput): Publ
     cleaned.familyName, cleaned.givenNames, cleaned.usageName, cleaned.birthPlace,
     cleaned.phone, cleaned.email, cleaned.currentAddress,
     ...cleaned.relatives.flatMap((relative) => [relative.query, relative.provisionalName]),
+    cleaned.proposedRazambeName, cleaned.proposedTaranakaName,
     ...Object.values(cleaned.fullRecord ?? {}),
   ];
   if (text.some((value) => /[<>]/.test(value))) {

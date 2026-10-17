@@ -15,6 +15,7 @@ import {
 } from "../../src/lib/validation-repository";
 import {
   getFamilyRepository,
+  type DerivedSiblingRecord,
   type FamilyReferenceRecord,
 } from "../../src/lib/family-repository";
 import {
@@ -24,7 +25,9 @@ import {
 import { isSupabaseConfigured } from "../../src/lib/supabase";
 import { validationMessages } from "../i18n-validation";
 import { PublicRegistrationAdminDetail } from "./public-registration-admin-detail";
-import type { Language } from "../i18n";
+import { DateInput } from "./date-input";
+import { formatIsoDateToDisplay, parseDisplayDateToIso } from "../../src/lib/date-input";
+import { messages, type Language } from "../i18n";
 
 type ViewMode = "requests" | "corrections" | "history";
 
@@ -75,6 +78,35 @@ function Badge({ tone, children }: { tone: string; children: React.ReactNode }) 
   return <span className={`badge ${tone}`}>{children}</span>;
 }
 
+function ValidationDerivedSiblings({ personId, language }: { personId: string | null; language: Language }) {
+  const t = messages[language];
+  const [siblings, setSiblings] = useState<DerivedSiblingRecord[]>([]);
+  useEffect(() => {
+    if (!personId || !isSupabaseConfigured) return;
+    let cancelled = false;
+    const repository = getFamilyRepository();
+    void Promise.all([
+      repository.listDerivedSiblings(personId),
+      repository.loadFamilyBundle(personId),
+    ])
+      .then(([items, family]) => {
+        if (cancelled) return;
+        const explicitSiblingIds = new Set(family.siblings.map((sibling) => sibling.personId));
+        setSiblings(items.filter((sibling) => !explicitSiblingIds.has(sibling.personId)));
+      })
+      .catch(() => { if (!cancelled) setSiblings([]); });
+    return () => { cancelled = true; };
+  }, [personId]);
+  if (siblings.length === 0) return null;
+  return <section className="derived-siblings-block validation-derived-siblings">
+    <div className="family-person-heading"><div><strong>{t.derivedSiblingsTitle}</strong><small>{t.parentChildSourceOfTruth}</small></div></div>
+    <div className="derived-siblings-list">{siblings.map((sibling) => <article key={sibling.personId}>
+      <div className="family-person-avatar">{sibling.sex === "female" ? t.female.slice(0, 1) : sibling.sex === "male" ? t.male.slice(0, 1) : "-"}</div>
+      <div><strong>{sibling.familyName} {sibling.givenName}</strong><span>{sibling.kind === "full" ? t.sameFatherMother : sibling.kind === "paternal_half" ? t.sameFatherOnly : t.sameMotherOnly}</span></div>
+      <Badge tone={sibling.status === "verified" ? "green" : "orange"}>{sibling.status === "verified" ? t.confirmedRelationship : t.relationshipToVerify}</Badge>
+    </article>)}</div>
+  </section>;
+}
 function RequestDetail({
   request,
   language,
@@ -109,6 +141,7 @@ function RequestDetail({
       <Badge tone={statusTone(request.status)}>{statusLabel(request.status, language)}</Badge>
     </div>
     <PublicRegistrationAdminDetail request={request} language={language} />
+    <ValidationDerivedSiblings personId={request.personId} language={language} />
     <div className="compare-grid">
       <div><h3>{t.currentValue}</h3><p>{displayValue(request.currentValue)}</p></div>
       <div><h3>{t.proposedValue}</h3><p>{displayValue(request.proposedValue)}</p></div>
@@ -298,8 +331,8 @@ export function ValidationWorkspace({ language }: { language: Language }) {
           <option value="">{t.allTypes}</option>{requestTypes.map((type) => <option key={type}>{type}</option>)}
         </select></label>
         <label>{t.searchPerson}<input value={filters.personQuery ?? ""} onChange={(event) => setFilters({ ...filters, personQuery: event.target.value })} /></label>
-        <label>{t.periodFrom}<input type="date" value={filters.from ?? ""} onChange={(event) => setFilters({ ...filters, from: event.target.value })} /></label>
-        <label>{t.periodTo}<input type="date" value={filters.to ?? ""} onChange={(event) => setFilters({ ...filters, to: event.target.value })} /></label>
+        <label>{t.periodFrom}<DateInput value={filters.from ?? ""} onValueChange={(from) => setFilters({ ...filters, from })} /></label>
+        <label>{t.periodTo}<DateInput value={filters.to ?? ""} onValueChange={(to) => setFilters({ ...filters, to })} /></label>
       </div>
     </section>}
     {state === "loading" && <section className="panel reference-state"><span className="spinner" /> {t.loading}</section>}
@@ -448,6 +481,7 @@ export function SupabaseCorrectionRequest({
     ? references.filter((reference) => reference.type === referenceType)
     : [];
   const isRelationship = field === "father" || field === "mother" || field === "spouse";
+  const isDateField = field === "birth_date" || field === "death_date";
   const uuidOrNull = (value: string) =>
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
       ? value
@@ -455,6 +489,12 @@ export function SupabaseCorrectionRequest({
 
   const submit = async () => {
     if (!field || !currentValue.trim() || !proposedValue.trim() || !reason.trim()) {
+      setError(t.noteRequired);
+      return;
+    }
+    const currentStoredValue = isDateField ? parseDisplayDateToIso(currentValue) : currentValue.trim();
+    const proposedStoredValue = isDateField ? parseDisplayDateToIso(proposedValue) : proposedValue.trim();
+    if (!currentStoredValue || !proposedStoredValue) {
       setError(t.noteRequired);
       return;
     }
@@ -475,8 +515,8 @@ export function SupabaseCorrectionRequest({
         proposedPersonId: isRelationship ? uuidOrNull(proposedValue.trim()) : null,
         currentReferenceNodeId: referenceType ? uuidOrNull(currentValue.trim()) : null,
         proposedReferenceNodeId: referenceType ? uuidOrNull(proposedValue.trim()) : null,
-        currentValue: { value: currentValue.trim() },
-        proposedValue: { value: proposedValue.trim() },
+        currentValue: { value: currentStoredValue },
+        proposedValue: { value: proposedStoredValue },
       }],
     };
     try {
@@ -502,10 +542,10 @@ export function SupabaseCorrectionRequest({
       </select></label>
       {isRelationship ? <PersonCorrectionPicker label={t.currentValue} language={language} value={currentValue} onChange={setCurrentValue} /> : <label>{t.currentValue}{referenceType
         ? <select value={currentValue} onChange={(event) => setCurrentValue(event.target.value)}><option value="">—</option>{referenceOptions.map((reference) => <option key={reference.id} value={reference.id}>{reference.name}</option>)}</select>
-        : <input value={currentValue} onChange={(event) => setCurrentValue(event.target.value)} />}</label>}
+        : isDateField ? <DateInput value={formatIsoDateToDisplay(currentValue) || currentValue} onValueChange={setCurrentValue} /> : <input value={currentValue} onChange={(event) => setCurrentValue(event.target.value)} />}</label>}
       {isRelationship ? <PersonCorrectionPicker label={t.proposedValue} language={language} value={proposedValue} onChange={setProposedValue} /> : <label>{t.proposedValue}{referenceType
         ? <select value={proposedValue} onChange={(event) => setProposedValue(event.target.value)}><option value="">—</option>{referenceOptions.map((reference) => <option key={reference.id} value={reference.id}>{reference.name}</option>)}</select>
-        : <input value={proposedValue} onChange={(event) => setProposedValue(event.target.value)} />}</label>}
+        : isDateField ? <DateInput value={formatIsoDateToDisplay(proposedValue) || proposedValue} onValueChange={setProposedValue} /> : <input value={proposedValue} onChange={(event) => setProposedValue(event.target.value)} />}</label>}
       <label>{t.reason}<textarea value={reason} onChange={(event) => setReason(event.target.value)} /></label>
       <label>{t.source}<input value={source} onChange={(event) => setSource(event.target.value)} /></label>
     </div>

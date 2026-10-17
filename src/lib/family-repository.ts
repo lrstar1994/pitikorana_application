@@ -16,10 +16,23 @@ import {
 import type { NewReferenceInput } from "./reference-management.ts";
 import type { ReferenceEditInput } from "./reference-management.ts";
 import { getSupabaseClient, PITIKORANA_DB_SCHEMA } from "./supabase.ts";
+import { parseDisplayDateToIso } from "./date-input.ts";
 
 export type FamilyNodeType = "Razambe" | "Taranaka" | "Sampana";
 export type FamilyNodeStatus = "Voamarina" | "Mbola hohamarinina";
 export type RelationshipStatus = "verified" | "pending" | "conflict" | "insufficient_information";
+export type DerivedSiblingKind = "full" | "paternal_half" | "maternal_half";
+export type DerivedSiblingRecord = {
+  personId: string;
+  familyName: string;
+  givenName: string;
+  usageName: string;
+  sex: "" | "male" | "female";
+  kind: DerivedSiblingKind;
+  status: "verified" | "pending";
+  sharedFather: boolean;
+  sharedMother: boolean;
+};
 
 export type FamilyReferenceRecord = {
   id: string;
@@ -112,6 +125,18 @@ type RelationshipRow = {
   relationship_type: "parent" | "spouse" | "sibling" | "child" | "other_relative";
   validation_status: RelationshipStatus;
   relation_context: Record<string, unknown> | null;
+};
+
+type DerivedSiblingRow = {
+  person_id: string;
+  family_name: string;
+  given_names: string | null;
+  usage_name: string | null;
+  sex: string | null;
+  sibling_kind: DerivedSiblingKind;
+  derived_status: "verified" | "pending";
+  shared_father: boolean;
+  shared_mother: boolean;
 };
 
 type CandidateRow = {
@@ -232,16 +257,7 @@ function validUuid(value: string | undefined): string | null {
 }
 
 function familyDeathDate(value: string | undefined): string | null {
-  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value?.trim() ?? "");
-  if (!match) return null;
-  const [, day, month, year] = match;
-  const date = new Date(`${year}-${month}-${day}T00:00:00Z`);
-  return !Number.isNaN(date.valueOf())
-    && date.getUTCFullYear() === Number(year)
-    && date.getUTCMonth() + 1 === Number(month)
-    && date.getUTCDate() === Number(day)
-    ? `${year}-${month}-${day}`
-    : null;
+  return parseDisplayDateToIso(value ?? "");
 }
 
 function relationPayload(
@@ -279,9 +295,9 @@ export function entryValuesToFamilyPayload(values: EntryValues) {
     ? `Personne pouvant confirmer : ${values.confirmingPerson}`
     : "";
   return {
-    razambe_id: validUuid(values.razambe),
-    taranaka_id: validUuid(values.taranaka),
-    sampana_id: validUuid(values.sampana),
+    razambe_id: values.razambeIdentificationStatus === "known" ? validUuid(values.razambe) : null,
+    taranaka_id: values.taranakaIdentificationStatus === "known" ? validUuid(values.taranaka) : null,
+    sampana_id: values.taranakaIdentificationStatus === "known" ? validUuid(values.sampana) : null,
     relationships: [
       ...parseFamilyLinks(values.father ?? "").map((record) => relationPayload(record, "parent", "father", fieldSource)),
       ...parseFamilyLinks(values.mother ?? "").map((record) => relationPayload(record, "parent", "mother", fieldSource)),
@@ -466,6 +482,24 @@ export class FamilyRepository {
       .order("updated_at", { ascending: false });
     familyError("search_people_read", readError);
     return ((data ?? []) as unknown as CandidateRow[]).map(mapCandidate);
+  }
+
+  async listDerivedSiblings(personId: string): Promise<DerivedSiblingRecord[]> {
+    const { data, error } = await this.client
+      .schema(PITIKORANA_DB_SCHEMA)
+      .rpc("list_derived_siblings", { p_person_id: personId });
+    familyError("list_derived_siblings", error);
+    return ((data ?? []) as DerivedSiblingRow[]).map((row) => ({
+      personId: row.person_id,
+      familyName: row.family_name,
+      givenName: row.given_names ?? "",
+      usageName: row.usage_name ?? "",
+      sex: row.sex === "male" || row.sex === "female" ? row.sex : "",
+      kind: row.sibling_kind,
+      status: row.derived_status,
+      sharedFather: row.shared_father,
+      sharedMother: row.shared_mother,
+    }));
   }
 
   async loadFamilyBundle(personId: string): Promise<FamilyBundle> {

@@ -210,6 +210,8 @@ const formValues = {
   city: "falimanjaka",
   region: "analamanga",
   country: "madagascar",
+  razambeIdentificationStatus: "known",
+  taranakaIdentificationStatus: "to_identify",
   razambe: "20000000-0000-0000-0000-000000000001",
   currentActivity: "activity.education.01, activity.trade.01",
   activityDomain: "domain.education, domain.trade",

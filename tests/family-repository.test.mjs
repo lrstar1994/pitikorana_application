@@ -44,15 +44,15 @@ const manyLinks = (count, prefix = "relative") => Array.from({ length: count }, 
 }));
 
 test("persiste la sélection Razambe", () => {
-  assert.equal(entryValuesToFamilyPayload({ razambe: UUID.razambe }).razambe_id, UUID.razambe);
+  assert.equal(entryValuesToFamilyPayload({ razambeIdentificationStatus: "known", razambe: UUID.razambe }).razambe_id, UUID.razambe);
 });
 
 test("persiste la cascade Taranaka", () => {
-  assert.equal(entryValuesToFamilyPayload({ razambe: UUID.razambe, taranaka: UUID.taranaka }).taranaka_id, UUID.taranaka);
+  assert.equal(entryValuesToFamilyPayload({ razambeIdentificationStatus: "known", taranakaIdentificationStatus: "known", razambe: UUID.razambe, taranaka: UUID.taranaka }).taranaka_id, UUID.taranaka);
 });
 
 test("persiste la cascade Sampana", () => {
-  assert.equal(entryValuesToFamilyPayload({ sampana: UUID.sampana }).sampana_id, UUID.sampana);
+  assert.equal(entryValuesToFamilyPayload({ taranakaIdentificationStatus: "known", sampana: UUID.sampana }).sampana_id, UUID.sampana);
 });
 
 test("mappe un père existant vers une relation parent", () => {

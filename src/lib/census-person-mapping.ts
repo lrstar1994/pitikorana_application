@@ -1,4 +1,5 @@
 import type { CensusPerson, CensusPersonDraft, CensusRecordStatus } from "./census-person-repository";
+import { formatIsoDateToDisplay, parseDisplayDateToIso } from "./date-input.ts";
 
 type EntryValues = Record<string, string>;
 
@@ -13,24 +14,11 @@ function validUuid(value: string | undefined): string | null {
 }
 
 function parseFrenchDate(value: string | undefined): string | null {
-  if (!value) return null;
-  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
-  if (!match) return null;
-  const [, day, month, year] = match;
-  const date = new Date(`${year}-${month}-${day}T00:00:00Z`);
-  if (
-    Number.isNaN(date.valueOf())
-    || date.getUTCFullYear() !== Number(year)
-    || date.getUTCMonth() + 1 !== Number(month)
-    || date.getUTCDate() !== Number(day)
-  ) return null;
-  return `${year}-${month}-${day}`;
+  return parseDisplayDateToIso(value ?? "");
 }
 
 function formatFrenchDate(value: string | null): string {
-  if (!value) return "";
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  return match ? `${match[3]}/${match[2]}/${match[1]}` : "";
+  return formatIsoDateToDisplay(value);
 }
 
 export function entryValuesToCensusDraft(
@@ -69,9 +57,21 @@ export function entryValuesToCensusDraft(
     currentCity: values.city ?? "",
     currentRegion: values.region ?? "",
     currentCountry: values.country ?? "",
-    razambeId: validUuid(values.razambe),
-    taranakaId: validUuid(values.taranaka),
-    sampanaId: validUuid(values.sampana),
+    razambeId: values.razambeIdentificationStatus === "known" ? validUuid(values.razambe) : null,
+    taranakaId: values.taranakaIdentificationStatus === "known" ? validUuid(values.taranaka) : null,
+    sampanaId: values.taranakaIdentificationStatus === "known" ? validUuid(values.sampana) : null,
+    razambeIdentificationStatus: values.razambeIdentificationStatus === "known" ? "known" : values.razambeIdentificationStatus === "to_identify" ? "to_identify" : "",
+    taranakaIdentificationStatus: values.taranakaIdentificationStatus === "known" ? "known" : values.taranakaIdentificationStatus === "to_identify" ? "to_identify" : "",
+    paternalGrandfather: values.paternalGrandfather ?? "",
+    paternalGrandmother: values.paternalGrandmother ?? "",
+    maternalGrandfather: values.maternalGrandfather ?? "",
+    maternalGrandmother: values.maternalGrandmother ?? "",
+    originVillage: values.originVillage ?? "",
+    confirmingPerson: values.confirmingPerson ?? "",
+    ancestryPreferredContact: values.preferredContact ?? "",
+    ancestryPhone: values.phone ?? "",
+    ancestryWhatsapp: values.whatsapp ?? "",
+    ancestryEmail: values.email ?? "",
     activityIds: splitIds(values.currentActivity),
     activityDomainIds: splitIds(values.activityDomain),
     skillIds: splitIds(values.skills),
@@ -107,6 +107,18 @@ export function censusPersonToEntryValues(person: CensusPerson): EntryValues {
     razambe: person.razambeId ?? "",
     taranaka: person.taranakaId ?? "",
     sampana: person.sampanaId ?? "",
+    razambeIdentificationStatus: person.razambeIdentificationStatus,
+    taranakaIdentificationStatus: person.taranakaIdentificationStatus,
+    paternalGrandfather: person.paternalGrandfather,
+    paternalGrandmother: person.paternalGrandmother,
+    maternalGrandfather: person.maternalGrandfather,
+    maternalGrandmother: person.maternalGrandmother,
+    originVillage: person.originVillage,
+    confirmingPerson: person.confirmingPerson,
+    preferredContact: person.ancestryPreferredContact ?? "",
+    phone: person.ancestryPhone ?? "",
+    whatsapp: person.ancestryWhatsapp ?? "",
+    email: person.ancestryEmail ?? "",
     currentActivity: person.activityIds.join(", "),
     activityDomain: person.activityDomainIds.join(", "),
     skills: person.skillIds.join(", "),
